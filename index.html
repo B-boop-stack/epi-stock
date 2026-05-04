@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>EPI — Gestion du stock</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0f1117">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EPI Stock">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600&display=swap');
+
+  :root {
+    --bg: #0f1117;
+    --surface: #181c27;
+    --surface2: #1f2436;
+    --border: #2a3050;
+    --accent: #f0c040;
+    --accent2: #3be8b0;
+    --danger: #ff5f5f;
+    --text: #e8ecf4;
+    --muted: #7880a0;
+    --in: #3be8b0;
+    --out: #ff8c5f;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ---- HEADER ---- */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky; top: 0; z-index: 100;
+  }
+  header h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.25rem;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+  }
+  header .subtitle { font-size: .72rem; color: var(--muted); font-family: 'DM Mono', monospace; }
+
+  /* ---- TABS ---- */
+  .tabs {
+    display: flex;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: 1;
+    min-width: 80px;
+    padding: 12px 8px;
+    text-align: center;
+    font-size: .78rem;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    transition: all .2s;
+    user-select: none;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ---- SECTIONS ---- */
+  .section { display: none; padding: 16px; }
+  .section.active { display: block; }
+
+  /* ---- CARDS ---- */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  .card-title {
+    font-family: 'Syne', sans-serif;
+    font-size: .95rem;
+    font-weight: 700;
+    margin-bottom: 12px;
+    color: var(--accent);
+  }
+
+  /* ---- INPUTS ---- */
+  input[type=text], input[type=number], select {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: .9rem;
+    padding: 10px 12px;
+    outline: none;
+    transition: border-color .2s;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  label { display: block; font-size: .78rem; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
+  .field { margin-bottom: 12px; }
+
+  /* ---- BUTTONS ---- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 18px;
+    border: none;
+    border-radius: 8px;
+    font-family: 'DM Sans', sans-serif;
+    font-weight: 600;
+    font-size: .88rem;
+    cursor: pointer;
+    transition: all .18s;
+    user-select: none;
+  }
+  .btn-primary { background: var(--accent); color: #111; }
+  .btn-primary:hover { opacity: .88; }
+  .btn-in { background: var(--in); color: #111; }
+  .btn-out { background: var(--out); color: #fff; }
+  .btn-ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-full { width: 100%; justify-content: center; }
+  .btn-sm { padding: 6px 12px; font-size: .78rem; }
+
+  /* ---- STOCK LIST ---- */
+  .epi-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+  .epi-header {
+    display: flex;
+    align-items: center;
+    padding: 12px 14px;
+    gap: 12px;
+    cursor: pointer;
+  }
+  .epi-icon { font-size: 1.5rem; }
+  .epi-name { font-weight: 600; font-size: .95rem; flex: 1; }
+  .epi-qty {
+    font-family: 'DM Mono', monospace;
+    font-size: .88rem;
+    background: var(--surface2);
+    border-radius: 6px;
+    padding: 3px 10px;
+  }
+  .epi-qty.low { color: var(--danger); border: 1px solid var(--danger); }
+  .epi-qty.ok { color: var(--in); border: 1px solid var(--in); }
+  .epi-body { padding: 0 14px 14px; display: none; }
+  .epi-body.open { display: block; }
+  .epi-meta {
+    font-size: .78rem;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    margin-bottom: 10px;
+  }
+
+  /* ---- BARCODES ---- */
+  .barcode-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .barcode-card {
+    flex: 1;
+    background: #fff;
+    border-radius: 10px;
+    padding: 10px 8px 6px;
+    text-align: center;
+  }
+  .barcode-card svg { max-width: 100%; }
+  .barcode-label {
+    font-size: .65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-top: 4px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    display: inline-block;
+  }
+  .barcode-label.in { background: var(--in); color: #111; }
+  .barcode-label.out { background: var(--out); color: #fff; }
+
+  /* ---- SCANNER ---- */
+  .scanner-area {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 30px 20px;
+    text-align: center;
+    color: var(--muted);
+    font-size: .88rem;
+    cursor: pointer;
+    transition: border-color .2s;
+  }
+  .scanner-area:hover { border-color: var(--accent); }
+  .scanner-icon { font-size: 2.5rem; margin-bottom: 8px; }
+
+  #scanner-input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .scan-result {
+    background: var(--surface2);
+    border-radius: 10px;
+    padding: 14px;
+    margin-top: 12px;
+    display: none;
+  }
+  .scan-result.show { display: block; }
+  .scan-result.success { border-left: 3px solid var(--in); }
+  .scan-result.error { border-left: 3px solid var(--danger); }
+
+  /* ---- HISTORY ---- */
+  .log-entry {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: .84rem;
+  }
+  .log-entry:last-child { border-bottom: none; }
+  .log-badge {
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: .7rem;
+    font-weight: 700;
+    font-family: 'DM Mono', monospace;
+    white-space: nowrap;
+  }
+  .log-badge.in { background: var(--in); color: #111; }
+  .log-badge.out { background: var(--out); color: #fff; }
+  .log-info { flex: 1; }
+  .log-name { font-weight: 600; }
+  .log-date { font-size: .72rem; color: var(--muted); font-family: 'DM Mono', monospace; }
+
+  /* ---- STATS ---- */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .stat-card {
+    background: var(--surface2);
+    border-radius: 10px;
+    padding: 14px;
+    text-align: center;
+  }
+  .stat-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 2rem;
+    font-weight: 800;
+  }
+  .stat-label { font-size: .72rem; color: var(--muted); margin-top: 2px; }
+
+  /* ---- MODAL ---- */
+  .modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.75);
+    z-index: 200;
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--surface);
+    border-radius: 20px 20px 0 0;
+    width: 100%;
+    max-width: 480px;
+    padding: 20px;
+    border-top: 1px solid var(--border);
+    animation: slideUp .25s ease;
+  }
+  @keyframes slideUp { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .modal-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 800;
+    margin-bottom: 16px;
+  }
+  .modal-actions { display: flex; gap: 10px; margin-top: 16px; }
+
+  /* ---- TOAST ---- */
+  .toast {
+    position: fixed;
+    bottom: 30px; left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 20px;
+    font-size: .88rem;
+    font-weight: 600;
+    z-index: 300;
+    transition: transform .3s ease;
+    white-space: nowrap;
+    max-width: 90vw;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .toast.success { border-color: var(--in); color: var(--in); }
+  .toast.error { border-color: var(--danger); color: var(--danger); }
+
+  /* ---- SEARCH ---- */
+  .search-bar {
+    position: relative;
+    margin-bottom: 14px;
+  }
+  .search-bar input { padding-left: 36px; }
+  .search-icon {
+    position: absolute;
+    left: 11px; top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  /* ---- PRINT styles ---- */
+  @media print {
+    body { background: #fff; color: #000; }
+    .tabs, header .subtitle, .btn-ghost, .btn-danger, .scanner-area { display: none; }
+    .epi-body { display: block !important; }
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--muted);
+  }
+  .empty-state .big { font-size: 2.5rem; margin-bottom: 8px; }
+
+  .qty-controls { display: flex; align-items: center; gap: 8px; }
+  .qty-controls button {
+    width: 32px; height: 32px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    border-radius: 6px;
+    font-size: 1.1rem;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .qty-controls input { text-align: center; width: 70px; }
+
+  .pill {
+    display: inline-block;
+    font-size: .7rem;
+    font-family: 'DM Mono', monospace;
+    padding: 2px 8px;
+    border-radius: 20px;
+    background: var(--surface2);
+    color: var(--muted);
+    margin-left: 6px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>⛑ EPI Stock</h1>
+    <div class="subtitle" id="header-subtitle">Chargement…</div>
+  </div>
+  <div style="display:flex;gap:6px;">
+    <button class="btn btn-ghost btn-sm" onclick="openAddModal()">+ Ajouter</button>
+    <button class="btn btn-ghost btn-sm" onclick="resetToInventaire()" title="Recharger l'inventaire initial">↺</button>
+  </div>
+</header>
+
+<div class="tabs">
+  <div class="tab active" onclick="showSection('stock')">📦 Stock</div>
+  <div class="tab" onclick="showSection('scanner')">📷 Scanner</div>
+  <div class="tab" onclick="showSection('codes')">🔖 Codes-barres</div>
+  <div class="tab" onclick="showSection('history')">📋 Historique</div>
+</div>
+
+<!-- ===== STOCK ===== -->
+<div id="section-stock" class="section active">
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-value" id="stat-total" style="color:var(--accent)">0</div>
+      <div class="stat-label">Références</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-low" style="color:var(--danger)">0</div>
+      <div class="stat-label">Stock faible</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-in" style="color:var(--in)">0</div>
+      <div class="stat-label">Entrées (total)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-out" style="color:var(--out)">0</div>
+      <div class="stat-label">Sorties (total)</div>
+    </div>
+  </div>
+
+  <div class="search-bar">
+    <span class="search-icon">🔍</span>
+    <input type="text" id="search-input" placeholder="Rechercher un EPI…" oninput="renderStock()">
+  </div>
+  <div style="margin-bottom:12px;text-align:right;">
+    <button class="btn btn-primary btn-sm" onclick="exportXLSX()">⬇ Export Excel</button>
+  </div>
+
+  <div id="stock-list"></div>
+</div>
+
+<!-- ===== SCANNER ===== -->
+<div id="section-scanner" class="section">
+  <div class="card">
+    <div class="card-title">📷 Scanner un code-barre</div>
+    <p style="font-size:.84rem;color:var(--muted);margin-bottom:14px;">
+      Pointez votre appareil photo vers un code-barre d'<strong style="color:var(--in)">ENTRÉE</strong> ou de <strong style="color:var(--out)">SORTIE</strong> pour mettre à jour le stock automatiquement.
+    </p>
+
+    <div class="scanner-area" onclick="activateScanner()" id="scanner-tap">
+      <div class="scanner-icon">📱</div>
+      <div><strong>Appuyez pour scanner</strong></div>
+      <div style="font-size:.75rem;margin-top:4px;">ou saisissez le code manuellement ci-dessous</div>
+    </div>
+
+    <input type="text" id="scanner-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+
+    <div style="margin-top:12px;display:flex;gap:8px;">
+      <input type="text" id="manual-code" placeholder="Saisir un code manuellement…" style="flex:1">
+      <button class="btn btn-ghost" onclick="processManualCode()">→</button>
+    </div>
+
+    <div class="scan-result" id="scan-result">
+      <div id="scan-result-content"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">📖 Historique récent</div>
+    <div id="recent-log"></div>
+  </div>
+</div>
+
+<!-- ===== CODES-BARRES ===== -->
+<div id="section-codes" class="section">
+  <div class="card" style="margin-bottom:14px;">
+    <div class="card-title">🖨 Impression des codes-barres</div>
+    <p style="font-size:.82rem;color:var(--muted);margin-bottom:10px;">Utilisez la fonction d'impression de votre navigateur pour imprimer les planches de codes-barres.</p>
+    <button class="btn btn-ghost btn-full" onclick="window.print()">🖨 Imprimer</button>
+  </div>
+  <div id="barcode-sheet"></div>
+</div>
+
+<!-- ===== HISTORY ===== -->
+<div id="section-history" class="section">
+  <div class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+      <div class="card-title" style="margin-bottom:0">📋 Journal des mouvements</div>
+      <button class="btn btn-primary btn-sm" onclick="exportXLSX()">⬇ Excel</button>
+    </div>
+    <div id="full-log"></div>
+  </div>
+</div>
+
+<!-- ===== MODAL AJOUT ===== -->
+<div class="modal-overlay" id="add-modal">
+  <div class="modal">
+    <div class="modal-title">➕ Nouvel EPI</div>
+    <div class="field">
+      <label>Nom de l'équipement *</label>
+      <input type="text" id="new-name" placeholder="ex: Casque de sécurité">
+    </div>
+    <div class="field">
+      <label>Catégorie</label>
+      <select id="new-cat">
+        <option>Protection tête</option>
+        <option>Protection yeux/visage</option>
+        <option>Protection auditive</option>
+        <option>Protection respiratoire</option>
+        <option>Protection mains</option>
+        <option>Protection pieds</option>
+        <option>Protection corps</option>
+        <option>Protection chutes</option>
+        <option>Autre</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Icône</label>
+      <select id="new-icon">
+        <option value="⛑">⛑ Casque</option>
+        <option value="🥽">🥽 Lunettes</option>
+        <option value="🧤">🧤 Gants</option>
+        <option value="👟">👟 Chaussures</option>
+        <option value="🦺">🦺 Gilet</option>
+        <option value="😷">😷 Masque</option>
+        <option value="🔇">🔇 Bouchons</option>
+        <option value="🪢">🪢 Harnais</option>
+        <option value="🧥">🧥 Combinaison</option>
+        <option value="📦">📦 Autre</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Quantité initiale</label>
+      <div class="qty-controls">
+        <button onclick="changeQty(-1,'new-qty')">−</button>
+        <input type="number" id="new-qty" value="0" min="0" style="width:70px;text-align:center">
+        <button onclick="changeQty(1,'new-qty')">+</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Seuil d'alerte stock faible</label>
+      <input type="number" id="new-threshold" value="2" min="0">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" style="flex:1" onclick="closeModal('add-modal')">Annuler</button>
+      <button class="btn btn-primary" style="flex:1" onclick="addEPI()">Créer</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== MODAL MOUVEMENT MANUEL ===== -->
+<div class="modal-overlay" id="move-modal">
+  <div class="modal">
+    <div class="modal-title" id="move-modal-title">Mouvement de stock</div>
+    <div class="field">
+      <label>Quantité</label>
+      <div class="qty-controls">
+        <button onclick="changeQty(-1,'move-qty')">−</button>
+        <input type="number" id="move-qty" value="1" min="1" style="width:70px;text-align:center">
+        <button onclick="changeQty(1,'move-qty')">+</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Note (optionnel)</label>
+      <input type="text" id="move-note" placeholder="Chantier, utilisateur…">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" style="flex:1" onclick="closeModal('move-modal')">Annuler</button>
+      <button class="btn btn-primary" style="flex:1" id="move-confirm-btn" onclick="confirmMove()">Confirmer</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== TOAST ===== -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ============================================================
+// DATA LAYER
+// ============================================================
+
+const STORAGE_KEY = 'epi_db_v1';
+
+function loadDB() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : { items: [], log: [] };
+  } catch(e) { return { items: [], log: [] }; }
+}
+
+function saveDB(db) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+}
+
+let db = loadDB();
+
+// Seed data (from Inventaire_EPI.xlsx)
+const SEED_ITEMS = [{"id":"EPIDC77D687","name":"Parka ATEX","cat":"Protection corps","icon":"🦺","qty":13,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI694187D3","name":"Pantalons pluie ATEX","cat":"Protection corps","icon":"🦺","qty":6,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI13B6939C","name":"Capuche parka ATEX","cat":"Protection corps","icon":"🦺","qty":4,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI78194CF1","name":"Polaires parka ATEX","cat":"Protection corps","icon":"🦺","qty":7,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI2552BC8F","name":"Pantalons pluie non ATEX","cat":"Protection corps","icon":"🦺","qty":31,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI7298EEDF","name":"Parka non ATEX","cat":"Protection corps","icon":"🦺","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI13C30218","name":"Vestes pluies non ATEX","cat":"Protection corps","icon":"🦺","qty":4,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI0304F4CA","name":"Caleçons longs sous-vêtements","cat":"Protection corps","icon":"🦺","qty":14,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI7A357760","name":"Tours de cou ATEX","cat":"Protection corps","icon":"🦺","qty":6,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI90E9040C","name":"Cagoule ATEX","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI881ACE43","name":"Casques Rouges","cat":"Protection tête","icon":"⛑","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIF9BE7A86","name":"Casques Blancs","cat":"Protection tête","icon":"⛑","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI3AF6DA5E","name":"Jugulaires 4 points","cat":"Protection tête","icon":"⛑","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI61D88364","name":"Bandeaux casques (garniture)","cat":"Protection tête","icon":"⛑","qty":4,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA25473C3","name":"Lacets chaussures","cat":"Protection pieds","icon":"👟","qty":5,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI684D19BA","name":"Lunettes de sécurité claires","cat":"Protection yeux/visage","icon":"🥽","qty":7,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI176A0771","name":"Lunettes de sécurité foncées","cat":"Protection yeux/visage","icon":"🥽","qty":12,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI06E5CFB7","name":"Sur-lunettes de sécurité","cat":"Protection yeux/visage","icon":"🥽","qty":4,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI949FB8C0","name":"Lunettes étanches","cat":"Protection yeux/visage","icon":"🥽","qty":9,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA51D13D7","name":"Masque d'évacuation MSA MiniScape","cat":"Protection respiratoire","icon":"😷","qty":3,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI016FE5DF","name":"Pochette masque d'évacuation","cat":"Protection respiratoire","icon":"😷","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI7BACD308","name":"Masques P3","cat":"Protection respiratoire","icon":"😷","qty":10,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA1C2581D","name":"Protection auditives (casque)","cat":"Protection auditive","icon":"🔇","qty":4,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIECD36B61","name":"Combinaisons de protection","cat":"Protection corps","icon":"🦺","qty":6,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI453FA048","name":"Gilets Fluo","cat":"Protection corps","icon":"🦺","qty":6,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA3804EF4","name":"Sac à dos","cat":"Autre","icon":"📦","qty":7,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI05E9F05B","name":"Harnais + longes","cat":"Protection chutes","icon":"🪢","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI12DE8156","name":"Canule avec flexible","cat":"Autre","icon":"📦","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA7DF9370","name":"Thermomètre ATEX","cat":"Autre","icon":"📦","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI8BCF6EB2","name":"Contrôleur de rondes","cat":"Autre","icon":"📦","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI34A64B20","name":"Peson","cat":"Autre","icon":"📦","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI2B701E32","name":"Appareil photo","cat":"Autre","icon":"📦","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI5C9BA1BF","name":"Avertisseur de brume","cat":"Autre","icon":"📦","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIF49E26EB","name":"Gilet de sauvetage","cat":"Protection corps","icon":"🦺","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI0CCA7F6F","name":"Bouchons oreilles boite 3M","cat":"Protection auditive","icon":"🔇","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI7403BDDA","name":"Gants OPSIAL manchettes T6","cat":"Protection mains","icon":"🧤","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI876D4AAC","name":"Gants OPSIAL manchettes T7","cat":"Protection mains","icon":"🧤","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIBD988D24","name":"Gants OPSIAL manchettes T8","cat":"Protection mains","icon":"🧤","qty":3,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI157A70F9","name":"Gants OPSIAL manchettes T9","cat":"Protection mains","icon":"🧤","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI12D2EFE3","name":"Gants OPSIAL manchettes T10","cat":"Protection mains","icon":"🧤","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI77ECF5D3","name":"Gants courts T6","cat":"Protection mains","icon":"🧤","qty":7,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI8573FA89","name":"Gants courts T7","cat":"Protection mains","icon":"🧤","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIC1463D4E","name":"Gants courts T8","cat":"Protection mains","icon":"🧤","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI1AB07A96","name":"Gants courts T9","cat":"Protection mains","icon":"🧤","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI062EB137","name":"Gants courts T10","cat":"Protection mains","icon":"🧤","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIF06EB171","name":"Gants ARIZONA T6","cat":"Protection mains","icon":"🧤","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI040B7372","name":"Gants ARIZONA T7","cat":"Protection mains","icon":"🧤","qty":19,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIE38D6396","name":"Gants ARIZONA T8","cat":"Protection mains","icon":"🧤","qty":7,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI9644DC91","name":"Gants ARIZONA T9","cat":"Protection mains","icon":"🧤","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIC672C6F8","name":"Gants ARIZONA T10","cat":"Protection mains","icon":"🧤","qty":10,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI2D1354C4","name":"Gants chauds courts T6","cat":"Protection mains","icon":"🧤","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIDB8C067C","name":"Gants chauds courts T7","cat":"Protection mains","icon":"🧤","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIFE14DA2A","name":"Gants chauds courts T8","cat":"Protection mains","icon":"🧤","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIBBA48797","name":"Gants chauds courts T9","cat":"Protection mains","icon":"🧤","qty":9,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI78CC0A83","name":"Gants chauds courts T10","cat":"Protection mains","icon":"🧤","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI95187A20","name":"Gants anti-chocs T6","cat":"Protection mains","icon":"🧤","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIBF486DA6","name":"Gants anti-chocs T7","cat":"Protection mains","icon":"🧤","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA571E8B1","name":"Gants anti-chocs T8","cat":"Protection mains","icon":"🧤","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI91CED02D","name":"Gants anti-chocs T9","cat":"Protection mains","icon":"🧤","qty":7,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI269030B7","name":"Gants anti-chocs T10","cat":"Protection mains","icon":"🧤","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI6275171E","name":"Chaussures hautes 37","cat":"Protection pieds","icon":"👟","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI9487CC32","name":"Chaussures hautes 38","cat":"Protection pieds","icon":"👟","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIB45815A6","name":"Chaussures hautes 39","cat":"Protection pieds","icon":"👟","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIC2C36EF7","name":"Chaussures hautes 40","cat":"Protection pieds","icon":"👟","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI501051CA","name":"Chaussures hautes 41","cat":"Protection pieds","icon":"👟","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI0534BE13","name":"Chaussures hautes 42","cat":"Protection pieds","icon":"👟","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI04784E9C","name":"Chaussures hautes 43","cat":"Protection pieds","icon":"👟","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI17DCE23D","name":"Chaussures hautes 44","cat":"Protection pieds","icon":"👟","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIDE554547","name":"Chaussures hautes 45","cat":"Protection pieds","icon":"👟","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI4A93E182","name":"Chaussures hautes 46","cat":"Protection pieds","icon":"👟","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI9D3AF47D","name":"Chaussures hautes 47","cat":"Protection pieds","icon":"👟","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI9A96691E","name":"Veste DMD ATEX T0","cat":"Protection corps","icon":"🦺","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA22B4D39","name":"Veste DMD ATEX T1","cat":"Protection corps","icon":"🦺","qty":12,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI8BC785FA","name":"Veste DMD ATEX T2","cat":"Protection corps","icon":"🦺","qty":6,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI416952BF","name":"Veste DMD ATEX T3","cat":"Protection corps","icon":"🦺","qty":5,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI529FBB99","name":"Veste DMD ATEX T4","cat":"Protection corps","icon":"🦺","qty":8,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI089C69FB","name":"Veste DMD ATEX T5","cat":"Protection corps","icon":"🦺","qty":3,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI5422BD1C","name":"Veste DMD ATEX T6","cat":"Protection corps","icon":"🦺","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIE1C3F3E3","name":"Veste DMD ATEX T7","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI3BC57744","name":"Pantalon DMD ATEX T0","cat":"Protection corps","icon":"🦺","qty":7,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI78E595B3","name":"Pantalon DMD ATEX T1","cat":"Protection corps","icon":"🦺","qty":11,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI90F78B1B","name":"Pantalon DMD ATEX T2","cat":"Protection corps","icon":"🦺","qty":0,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI226C1A3A","name":"Pantalon DMD ATEX T3","cat":"Protection corps","icon":"🦺","qty":4,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA23F96D5","name":"Pantalon DMD ATEX T4","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI48000736","name":"Pantalon DMD ATEX T5","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI8CFF4958","name":"Pantalon DMD ATEX T6","cat":"Protection corps","icon":"🦺","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI75E31B88","name":"Pantalon DMD ATEX T7","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI0EB08EB0","name":"Parka ATEX S","cat":"Protection corps","icon":"🦺","qty":3,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI7BFD2D1E","name":"Parka ATEX M","cat":"Protection corps","icon":"🦺","qty":3,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI56F871E8","name":"Parka ATEX L","cat":"Protection corps","icon":"🦺","qty":4,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI31536ACC","name":"Parka ATEX XL","cat":"Protection corps","icon":"🦺","qty":3,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI69911A80","name":"Polaire parka ATEX S","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI7AC2C33E","name":"Polaire parka ATEX M","cat":"Protection corps","icon":"🦺","qty":4,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI935C65A6","name":"Polaire parka ATEX L","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA93BF547","name":"Polaire parka ATEX XL","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI6D17F260","name":"Legging S","cat":"Protection corps","icon":"🦺","qty":2,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIF6C1DAB9","name":"Legging M","cat":"Protection corps","icon":"🦺","qty":6,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIB70BB50E","name":"Legging L","cat":"Protection corps","icon":"🦺","qty":6,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI739BCD01","name":"Veste pluie non ATEX M","cat":"Protection corps","icon":"🦺","qty":3,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI5D9A3D89","name":"Veste pluie non ATEX XL","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPIA85ACCDC","name":"Pantalon pluie non ATEX S","cat":"Protection corps","icon":"🦺","qty":8,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPID5BA5070","name":"Pantalon pluie non ATEX M","cat":"Protection corps","icon":"🦺","qty":7,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI43D09899","name":"Pantalon pluie non ATEX L","cat":"Protection corps","icon":"🦺","qty":9,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI84A603A3","name":"Pantalon pluie non ATEX XL","cat":"Protection corps","icon":"🦺","qty":6,"threshold":2,"created":"2025-01-01T00:00:00.000Z"},{"id":"EPI430582BF","name":"Pantalon pluie non ATEX XXL","cat":"Protection corps","icon":"🦺","qty":1,"threshold":2,"created":"2025-01-01T00:00:00.000Z"}];
+
+if (db.items.length === 0) {
+  db.items = JSON.parse(JSON.stringify(SEED_ITEMS));
+  saveDB(db);
+}
+
+function generateId() {
+  return 'EPI' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).substr(2,4).toUpperCase();
+}
+
+// Code format: ID_IN or ID_OUT
+function inCode(id)  { return id + '_IN';  }
+function outCode(id) { return id + '_OUT'; }
+
+function parseCode(code) {
+  code = code.trim().toUpperCase();
+  if (code.endsWith('_IN'))  return { id: code.slice(0,-3), type: 'in'  };
+  if (code.endsWith('_OUT')) return { id: code.slice(0,-4), type: 'out' };
+  return null;
+}
+
+// ============================================================
+// MOVEMENTS
+// ============================================================
+
+let pendingMove = null; // { id, type }
+
+function doMove(id, type, qty=1, note='', silent=false) {
+  const item = db.items.find(i => i.id === id);
+  if (!item) return { ok: false, msg: 'Équipement introuvable.' };
+  if (type === 'out' && item.qty < qty) return { ok: false, msg: `Stock insuffisant (disponible: ${item.qty}).` };
+
+  if (type === 'in')  item.qty += qty;
+  if (type === 'out') item.qty -= qty;
+
+  db.log.unshift({
+    ts: new Date().toISOString(),
+    id, type, qty,
+    name: item.name,
+    icon: item.icon,
+    note,
+    qtyAfter: item.qty
+  });
+
+  saveDB(db);
+  if (!silent) {
+    renderAll();
+    showToast(`${type === 'in' ? '✅ Entrée' : '📤 Sortie'} : ${item.name} (×${qty}) → ${item.qty} en stock`, type === 'in' ? 'success' : 'error');
+  }
+  return { ok: true, item };
+}
+
+// ============================================================
+// RENDER
+// ============================================================
+
+function renderAll() {
+  renderStock();
+  renderBarcodes();
+  renderHistory();
+  renderRecentLog();
+  updateStats();
+  updateHeaderSubtitle();
+}
+
+function updateHeaderSubtitle() {
+  const low = db.items.filter(i => i.qty <= i.threshold).length;
+  document.getElementById('header-subtitle').textContent =
+    `${db.items.length} références · ${low > 0 ? low + ' alerte(s) stock' : 'stock OK'}`;
+}
+
+function updateStats() {
+  document.getElementById('stat-total').textContent = db.items.length;
+  document.getElementById('stat-low').textContent = db.items.filter(i => i.qty <= i.threshold).length;
+  const totalIn  = db.log.filter(l => l.type === 'in').reduce((a,b) => a + b.qty, 0);
+  const totalOut = db.log.filter(l => l.type === 'out').reduce((a,b) => a + b.qty, 0);
+  document.getElementById('stat-in').textContent = totalIn;
+  document.getElementById('stat-out').textContent = totalOut;
+}
+
+function renderStock() {
+  const q = (document.getElementById('search-input').value || '').toLowerCase();
+  const list = document.getElementById('stock-list');
+  const items = db.items.filter(i => i.name.toLowerCase().includes(q) || i.cat.toLowerCase().includes(q));
+
+  if (items.length === 0) {
+    list.innerHTML = `<div class="empty-state"><div class="big">📦</div><div>Aucun EPI trouvé</div></div>`;
+    return;
+  }
+
+  list.innerHTML = items.map(item => {
+    const low = item.qty <= item.threshold;
+    return `
+    <div class="epi-item">
+      <div class="epi-header" onclick="toggleItem('${item.id}')">
+        <span class="epi-icon">${item.icon}</span>
+        <div class="epi-name">
+          ${item.name}
+          <span class="pill">${item.cat}</span>
+        </div>
+        <span class="epi-qty ${low ? 'low' : 'ok'}">${item.qty}</span>
+      </div>
+      <div class="epi-body" id="body-${item.id}">
+        <div class="epi-meta">ID: ${item.id} · Seuil: ${item.threshold}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <button class="btn btn-in btn-sm" onclick="openMoveModal('${item.id}','in')">➕ Entrée</button>
+          <button class="btn btn-out btn-sm" onclick="openMoveModal('${item.id}','out')">➖ Sortie</button>
+          <button class="btn btn-ghost btn-sm" onclick="deleteEPI('${item.id}')">🗑</button>
+        </div>
+        <div class="barcode-row">
+          <div class="barcode-card">
+            <svg id="bc-in-${item.id}"></svg>
+            <div class="barcode-label in">ENTRÉE</div>
+          </div>
+          <div class="barcode-card">
+            <svg id="bc-out-${item.id}"></svg>
+            <div class="barcode-label out">SORTIE</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  // Generate barcodes after render
+  items.forEach(item => {
+    try {
+      JsBarcode(`#bc-in-${item.id}`,  inCode(item.id),  barcodeOpts('#3be8b0'));
+      JsBarcode(`#bc-out-${item.id}`, outCode(item.id), barcodeOpts('#ff8c5f'));
+    } catch(e) {}
+  });
+}
+
+function barcodeOpts(lineColor) {
+  return {
+    format: 'CODE128',
+    lineColor,
+    background: '#ffffff',
+    width: 1.8,
+    height: 45,
+    displayValue: false,
+    margin: 4
+  };
+}
+
+function toggleItem(id) {
+  const body = document.getElementById('body-'+id);
+  if (!body) return;
+  body.classList.toggle('open');
+}
+
+function renderBarcodes() {
+  const sheet = document.getElementById('barcode-sheet');
+  sheet.innerHTML = db.items.map(item => `
+    <div class="card">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+        <span style="font-size:1.4rem;">${item.icon}</span>
+        <div>
+          <div style="font-weight:700;font-size:.92rem;">${item.name}</div>
+          <div style="font-size:.72rem;color:var(--muted);font-family:'DM Mono',monospace;">${item.id}</div>
+        </div>
+      </div>
+      <div class="barcode-row">
+        <div class="barcode-card">
+          <svg id="bcs-in-${item.id}"></svg>
+          <div class="barcode-label in">ENTRÉE</div>
+          <div style="font-size:.6rem;color:#555;font-family:monospace;margin-top:2px;">${inCode(item.id)}</div>
+        </div>
+        <div class="barcode-card">
+          <svg id="bcs-out-${item.id}"></svg>
+          <div class="barcode-label out">SORTIE</div>
+          <div style="font-size:.6rem;color:#555;font-family:monospace;margin-top:2px;">${outCode(item.id)}</div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+
+  db.items.forEach(item => {
+    try {
+      JsBarcode(`#bcs-in-${item.id}`,  inCode(item.id),  barcodeOpts('#3be8b0'));
+      JsBarcode(`#bcs-out-${item.id}`, outCode(item.id), barcodeOpts('#ff8c5f'));
+    } catch(e) {}
+  });
+}
+
+function renderHistory() {
+  const log = document.getElementById('full-log');
+  if (db.log.length === 0) {
+    log.innerHTML = `<div class="empty-state"><div class="big">📋</div><div>Aucun mouvement enregistré</div></div>`;
+    return;
+  }
+  log.innerHTML = db.log.slice(0, 200).map(l => `
+    <div class="log-entry">
+      <span class="log-badge ${l.type}">${l.type === 'in' ? 'ENTRÉE' : 'SORTIE'}</span>
+      <div class="log-info">
+        <div class="log-name">${l.icon} ${l.name} <span class="pill">×${l.qty}</span></div>
+        ${l.note ? `<div style="font-size:.72rem;color:var(--muted);">${l.note}</div>` : ''}
+        <div class="log-date">${formatDate(l.ts)} · Stock après: ${l.qtyAfter}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderRecentLog() {
+  const log = document.getElementById('recent-log');
+  const recent = db.log.slice(0, 5);
+  if (recent.length === 0) {
+    log.innerHTML = `<div style="font-size:.82rem;color:var(--muted);">Aucun mouvement récent.</div>`;
+    return;
+  }
+  log.innerHTML = recent.map(l => `
+    <div class="log-entry">
+      <span class="log-badge ${l.type}">${l.type === 'in' ? '↑' : '↓'}</span>
+      <div class="log-info">
+        <div class="log-name">${l.icon} ${l.name}</div>
+        <div class="log-date">${formatDate(l.ts)}</div>
+      </div>
+      <span class="pill">×${l.qty}</span>
+    </div>
+  `).join('');
+}
+
+function formatDate(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', {hour:'2-digit',minute:'2-digit'});
+}
+
+// ============================================================
+// SCANNER
+// ============================================================
+
+function activateScanner() {
+  const inp = document.getElementById('scanner-input');
+  inp.focus();
+  inp.value = '';
+}
+
+document.getElementById('scanner-input').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') {
+    processScanCode(this.value.trim());
+    this.value = '';
+  }
+});
+
+// Also handle rapid barcode scanner input (fires as blur after paste)
+document.getElementById('scanner-input').addEventListener('input', function() {
+  const val = this.value.trim();
+  if (val.length > 6 && (val.includes('_IN') || val.includes('_OUT'))) {
+    setTimeout(() => {
+      processScanCode(val);
+      this.value = '';
+    }, 100);
+  }
+});
+
+function processManualCode() {
+  const val = document.getElementById('manual-code').value.trim();
+  processScanCode(val);
+  document.getElementById('manual-code').value = '';
+}
+
+function processScanCode(code) {
+  const resultBox = document.getElementById('scan-result');
+  const resultContent = document.getElementById('scan-result-content');
+  resultBox.className = 'scan-result show';
+
+  const parsed = parseCode(code);
+  if (!parsed) {
+    resultBox.classList.add('error');
+    resultContent.innerHTML = `<strong>Code non reconnu :</strong> ${code}<br><small>Format attendu : EPIXXXXX_IN ou EPIXXXXX_OUT</small>`;
+    return;
+  }
+
+  const result = doMove(parsed.id, parsed.type, 1, '');
+  if (!result.ok) {
+    resultBox.classList.add('error');
+    resultContent.innerHTML = `<strong>Erreur :</strong> ${result.msg}`;
+  } else {
+    resultBox.classList.add('success');
+    const item = result.item;
+    resultContent.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span style="font-size:2rem;">${item.icon}</span>
+        <div>
+          <div style="font-weight:700;">${item.name}</div>
+          <div style="font-size:.82rem;color:var(--muted);">${parsed.type === 'in' ? '✅ Entrée enregistrée' : '📤 Sortie enregistrée'}</div>
+          <div style="font-size:.82rem;">Stock actuel : <strong>${item.qty}</strong></div>
+        </div>
+      </div>
+    `;
+    renderRecentLog();
+    updateStats();
+    updateHeaderSubtitle();
+  }
+}
+
+// ============================================================
+// MODALS
+// ============================================================
+
+function openAddModal() {
+  document.getElementById('new-name').value = '';
+  document.getElementById('new-qty').value = '0';
+  document.getElementById('new-threshold').value = '2';
+  document.getElementById('add-modal').classList.add('open');
+  setTimeout(() => document.getElementById('new-name').focus(), 300);
+}
+
+function addEPI() {
+  const name = document.getElementById('new-name').value.trim();
+  if (!name) { showToast('Le nom est obligatoire', 'error'); return; }
+
+  const item = {
+    id: generateId(),
+    name,
+    cat:  document.getElementById('new-cat').value,
+    icon: document.getElementById('new-icon').value,
+    qty:  parseInt(document.getElementById('new-qty').value) || 0,
+    threshold: parseInt(document.getElementById('new-threshold').value) || 2,
+    created: new Date().toISOString()
+  };
+
+  db.items.push(item);
+  saveDB(db);
+  closeModal('add-modal');
+  renderAll();
+  showToast(`✅ ${item.name} ajouté`, 'success');
+
+  // Switch to barcodes tab so user can print immediately
+  setTimeout(() => showSection('codes'), 600);
+}
+
+function openMoveModal(id, type) {
+  pendingMove = { id, type };
+  document.getElementById('move-modal-title').textContent =
+    type === 'in' ? '➕ Enregistrer une entrée' : '➖ Enregistrer une sortie';
+  document.getElementById('move-qty').value = '1';
+  document.getElementById('move-note').value = '';
+  document.getElementById('move-confirm-btn').className = `btn ${type === 'in' ? 'btn-in' : 'btn-out'}`;
+  document.getElementById('move-confirm-btn').style.flex = '1';
+  document.getElementById('move-modal').classList.add('open');
+}
+
+function confirmMove() {
+  if (!pendingMove) return;
+  const qty = parseInt(document.getElementById('move-qty').value) || 1;
+  const note = document.getElementById('move-note').value.trim();
+  doMove(pendingMove.id, pendingMove.type, qty, note);
+  closeModal('move-modal');
+  pendingMove = null;
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+document.querySelectorAll('.modal-overlay').forEach(el => {
+  el.addEventListener('click', function(e) {
+    if (e.target === this) closeModal(this.id);
+  });
+});
+
+function deleteEPI(id) {
+  const item = db.items.find(i => i.id === id);
+  if (!item) return;
+  if (!confirm(`Supprimer "${item.name}" et tout son historique ?`)) return;
+  db.items = db.items.filter(i => i.id !== id);
+  db.log   = db.log.filter(l => l.id !== id);
+  saveDB(db);
+  renderAll();
+  showToast(`🗑 ${item.name} supprimé`);
+}
+
+// ============================================================
+// UI HELPERS
+// ============================================================
+
+function showSection(name) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('section-' + name).classList.add('active');
+  const tabs = ['stock','scanner','codes','history'];
+  const idx = tabs.indexOf(name);
+  document.querySelectorAll('.tab')[idx].classList.add('active');
+  if (name === 'codes') renderBarcodes();
+}
+
+function changeQty(delta, inputId) {
+  const inp = document.getElementById(inputId);
+  inp.value = Math.max(0, (parseInt(inp.value) || 0) + delta);
+}
+
+let toastTimer;
+function showToast(msg, type='') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (type ? ' ' + type : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+function exportXLSX() {
+  const wb = XLSX.utils.book_new();
+  const today = new Date().toISOString().slice(0,10);
+
+  // ---- STYLES helpers (SheetJS CE doesn't support styles natively,
+  //      but we can use column widths and freeze panes) ----
+
+  // ========== Feuille 1 : État du stock ==========
+  const stockRows = [
+    ['Article', 'Catégorie', 'Quantité', 'Seuil alerte', 'Statut', 'Code-barres Entrée', 'Code-barres Sortie', 'Date création']
+  ];
+  db.items.forEach(item => {
+    const statut = item.qty === 0 ? 'RUPTURE' : item.qty <= item.threshold ? 'STOCK FAIBLE' : 'OK';
+    stockRows.push([
+      item.name,
+      item.cat,
+      item.qty,
+      item.threshold,
+      statut,
+      item.id + '_IN',
+      item.id + '_OUT',
+      item.created ? item.created.slice(0,10) : ''
+    ]);
+  });
+
+  const wsStock = XLSX.utils.aoa_to_sheet(stockRows);
+  wsStock['!cols'] = [
+    {wch:38}, {wch:22}, {wch:10}, {wch:14}, {wch:14}, {wch:22}, {wch:22}, {wch:16}
+  ];
+  wsStock['!freeze'] = {xSplit:0, ySplit:1}; // freeze header row
+  // Auto-filter on header
+  wsStock['!autofilter'] = { ref: `A1:H${stockRows.length}` };
+  XLSX.utils.book_append_sheet(wb, wsStock, 'État du stock');
+
+  // ========== Feuille 2 : Résumé par catégorie ==========
+  const cats = {};
+  db.items.forEach(item => {
+    if (!cats[item.cat]) cats[item.cat] = { total: 0, refs: 0, ruptures: 0, alertes: 0 };
+    cats[item.cat].refs++;
+    cats[item.cat].total += item.qty;
+    if (item.qty === 0) cats[item.cat].ruptures++;
+    else if (item.qty <= item.threshold) cats[item.cat].alertes++;
+  });
+  const catRows = [
+    ['Catégorie', 'Références', 'Qté totale', 'Ruptures (0)', 'Alertes stock faible']
+  ];
+  Object.entries(cats).sort((a,b)=>a[0].localeCompare(b[0])).forEach(([cat, d]) => {
+    catRows.push([cat, d.refs, d.total, d.ruptures, d.alertes]);
+  });
+  // Totaux
+  catRows.push([
+    'TOTAL',
+    `=SUM(B2:B${catRows.length})`,
+    `=SUM(C2:C${catRows.length})`,
+    `=SUM(D2:D${catRows.length})`,
+    `=SUM(E2:E${catRows.length})`
+  ]);
+  const wsCat = XLSX.utils.aoa_to_sheet(catRows);
+  wsCat['!cols'] = [{wch:26},{wch:12},{wch:12},{wch:16},{wch:22}];
+  wsCat['!autofilter'] = { ref: `A1:E1` };
+  XLSX.utils.book_append_sheet(wb, wsCat, 'Par catégorie');
+
+  // ========== Feuille 3 : Historique des mouvements ==========
+  const logRows = [
+    ['Date', 'Heure', 'Article', 'Catégorie', 'Type', 'Quantité', 'Stock après mvt', 'Note']
+  ];
+  db.log.forEach(l => {
+    const item = db.items.find(i => i.id === l.id);
+    const d = new Date(l.ts);
+    logRows.push([
+      d.toLocaleDateString('fr-FR'),
+      d.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}),
+      l.name,
+      item ? item.cat : '',
+      l.type === 'in' ? 'Entrée' : 'Sortie',
+      l.qty,
+      l.qtyAfter,
+      l.note || ''
+    ]);
+  });
+  if (logRows.length === 1) logRows.push(['Aucun mouvement enregistré','','','','','','','']);
+  const wsLog = XLSX.utils.aoa_to_sheet(logRows);
+  wsLog['!cols'] = [
+    {wch:12},{wch:8},{wch:38},{wch:22},{wch:10},{wch:10},{wch:16},{wch:30}
+  ];
+  wsLog['!autofilter'] = { ref: `A1:H${logRows.length}` };
+  XLSX.utils.book_append_sheet(wb, wsLog, 'Historique');
+
+  // ========== Export ==========
+  const filename = `EPI_stock_${today}.xlsx`;
+  XLSX.writeFile(wb, filename);
+  showToast(`✅ Export Excel généré : ${filename}`, 'success');
+}
+
+// Keep old CSV export as fallback (hidden)
+function exportCSV() {
+  if (db.log.length === 0) { showToast('Aucune donnée à exporter', 'error'); return; }
+  const header = 'Date,EPI,Catégorie,Type,Quantité,Stock après,Note\n';
+  const rows = db.log.map(l => {
+    const item = db.items.find(i => i.id === l.id);
+    return [
+      formatDate(l.ts), l.name, item ? item.cat : '',
+      l.type === 'in' ? 'Entrée' : 'Sortie', l.qty, l.qtyAfter, l.note || ''
+    ].map(v => `"${String(v).replace(/"/g,'""')}"`).join(',');
+  }).join('\n');
+  const blob = new Blob(['\uFEFF' + header + rows], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `epi_mouvements_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function resetToInventaire() {
+  if (!confirm('Réinitialiser la base avec les données de l\'inventaire initial (Inventaire_EPI.xlsx) ?\n\nL\'historique sera conservé mais les quantités seront remises à leur valeur d\'inventaire.')) return;
+  db.items = JSON.parse(JSON.stringify(SEED_ITEMS));
+  saveDB(db);
+  renderAll();
+  showToast('✅ Base réinitialisée depuis l\'inventaire', 'success');
+}
+
+// ============================================================
+// INIT
+// ============================================================
+renderAll();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js')
+      .then(() => console.log('SW enregistré'))
+      .catch(e => console.warn('SW erreur:', e));
+  });
+}
+</script>
+</body>
+</html>
